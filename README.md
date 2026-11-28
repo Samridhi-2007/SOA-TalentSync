@@ -30,6 +30,16 @@ npm run dev
 
 Open the URL shown by Vite. The frontend calls the API Gateway on port `8085`.
 
+## Run backend tests
+
+Each backend module has its own Maven test suite. From a service folder, run:
+
+```powershell
+.\mvnw.cmd test
+```
+
+Run this command from `auth-service`, `job-service`, `application-service`, `recruitement-service`, `api-gateway`, and `eureka-server`. The basic tests cover auth registration/login rules, job endpoint behavior, application lifecycle rules, recruitment aggregation, gateway JWT/role filtering, and Eureka context startup. The unit tests mock external service/database dependencies; the Eureka context test starts its Spring context. Maven writes detailed test reports under each module's `target/surefire-reports` directory.
+
 ## PostgreSQL setup
 
 Install PostgreSQL, then create the database once:
