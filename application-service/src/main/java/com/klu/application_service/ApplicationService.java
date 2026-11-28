@@ -2,6 +2,8 @@ package com.klu.application_service;
 
 import org.springframework.stereotype.Service;
 import feign.FeignException;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 import java.time.LocalDateTime;
@@ -28,13 +30,15 @@ public class ApplicationService {
         try {
             JobSummary job = jobs.getJob(application.getJobId());
             application.setJobTitle(job.title());
-        } catch (FeignException.NotFound exception) {
-            throw new IllegalArgumentException("Job not found");
         } catch (FeignException exception) {
-            if (exception.status() == 500) {
-                throw new IllegalArgumentException("Job not found");
+            if (exception.status() == HttpStatus.NOT_FOUND.value()) {
+                throw new IllegalArgumentException("Job not found", exception);
             }
-            throw new IllegalArgumentException("Job service is unavailable");
+            throw new ResponseStatusException(
+                    HttpStatus.SERVICE_UNAVAILABLE,
+                    "Job service is unavailable",
+                    exception
+            );
         }
         application.setStatus("APPLIED");
         return applications.save(application);
@@ -55,13 +59,21 @@ public class ApplicationService {
 
         Application application = applications.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Application not found"));
+        if (!isAllowedTransition(application.getStatus(), status)) {
+            throw new IllegalArgumentException(
+                    "Invalid application status transition from " + application.getStatus() + " to " + status
+            );
+        }
+        if (status.equalsIgnoreCase(application.getStatus())) {
+            return application;
+        }
         application.setStatus(status);
         return applications.save(application);
     }
 
     public Application updateInterviewTime(Long id, LocalDateTime interviewAt) {
-        if (interviewAt == null) {
-            throw new IllegalArgumentException("Interview time is required");
+        if (interviewAt == null || !interviewAt.isAfter(LocalDateTime.now())) {
+            throw new IllegalArgumentException("Interview time must be in the future");
         }
         Application application = applications.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Application not found"));
@@ -70,10 +82,24 @@ public class ApplicationService {
     }
 
     private void validateApplication(Application application) {
-        if (application == null || application.getJobId() == null || application.getJobTitle() == null
-                || application.getJobTitle().isBlank() || application.getCandidate() == null
+        if (application == null || application.getJobId() == null || application.getCandidate() == null
                 || application.getCandidate().isBlank()) {
-            throw new IllegalArgumentException("jobId, jobTitle, and candidate are required");
+            throw new IllegalArgumentException("jobId and candidate are required");
         }
+    }
+
+    private boolean isAllowedTransition(String currentStatus, String nextStatus) {
+        if (currentStatus == null) {
+            return false;
+        }
+        if (currentStatus.equalsIgnoreCase(nextStatus)) {
+            return true;
+        }
+        return switch (currentStatus.toUpperCase()) {
+            case "APPLIED" -> "SHORTLISTED".equals(nextStatus) || "REJECTED".equals(nextStatus);
+            case "SHORTLISTED" -> "INTERVIEW".equals(nextStatus) || "REJECTED".equals(nextStatus);
+            case "INTERVIEW" -> "HIRED".equals(nextStatus) || "REJECTED".equals(nextStatus);
+            default -> false;
+        };
     }
 }
