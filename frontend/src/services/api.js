@@ -58,6 +58,14 @@ export function candidateRegister(data) {
   return jsonRequest('/api/auth/register', 'POST', data)
 }
 
+export function verifyEmailOtp(data) {
+  return jsonRequest('/api/auth/verify-email', 'POST', data)
+}
+
+export function resendEmailOtp(email) {
+  return jsonRequest('/api/auth/resend-otp', 'POST', { email })
+}
+
 export function candidateLogin(data) {
   return jsonRequest('/api/auth/login', 'POST', data)
 }

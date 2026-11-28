@@ -24,7 +24,11 @@ public class JwtGatewayFilter implements GlobalFilter, Ordered {
     @Override public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
         String path = exchange.getRequest().getPath().value();
         HttpMethod method = exchange.getRequest().getMethod();
-        boolean publicRequest = path.equals("/api/auth/register") || path.equals("/api/auth/login") || path.equals("/api/auth/health") || (method == HttpMethod.GET && (path.equals("/api/jobs") || path.startsWith("/api/jobs/") || path.equals("/api/recruitment/pipeline")));
+        boolean publicRequest = path.equals("/api/auth/register") || path.equals("/api/auth/login")
+                || path.equals("/api/auth/verify-email") || path.equals("/api/auth/resend-otp")
+                || path.equals("/api/auth/health") || (method == HttpMethod.GET
+                && (path.equals("/api/jobs") || path.startsWith("/api/jobs/")
+                || path.equals("/api/recruitment/pipeline")));
         if (publicRequest) return chain.filter(exchange);
 
         String header = exchange.getRequest().getHeaders().getFirst("Authorization");

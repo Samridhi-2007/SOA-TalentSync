@@ -21,6 +21,9 @@ public class User {
     // Existing recruiter fields
     private boolean approved;
     private boolean recruiterRequested;
+    // Null values in rows created before email verification was added are treated as verified.
+    @Column(name = "email_verified")
+    private Boolean emailVerified = true;
 
     // Candidate profile fields
     private String phone;
@@ -55,6 +58,7 @@ public class User {
 
     public boolean isApproved() { return approved; }
     public boolean isRecruiterRequested() { return recruiterRequested; }
+    public boolean isEmailVerified() { return !Boolean.FALSE.equals(emailVerified); }
 
     public String getPhone() { return phone; }
     public String getSkills() { return skills; }
@@ -68,6 +72,7 @@ public class User {
     public void setRole(String role) { this.role = role; }
     public void setApproved(boolean approved) { this.approved = approved; }
     public void setRecruiterRequested(boolean requested) { recruiterRequested = requested; }
+    public void setEmailVerified(boolean verified) { emailVerified = verified; }
 
     public void setPhone(String value) { phone = value; }
     public void setSkills(String value) { skills = value; }

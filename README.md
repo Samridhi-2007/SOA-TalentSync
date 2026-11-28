@@ -54,6 +54,8 @@ UPDATE users SET role = 'JOB_SEEKER', approved = TRUE WHERE role = 'CANDIDATE';
 
 ```text
 POST /api/auth/register
+POST /api/auth/verify-email
+POST /api/auth/resend-otp
 POST /api/auth/login
 GET  /api/jobs
 POST /api/jobs
@@ -67,7 +69,13 @@ GET  /api/candidates/{email}/resume
 GET  /api/recruitment/pipeline
 ```
 
-JWT tokens are returned by register/login. The signing key is in `auth-service/src/main/resources/application.properties` and should be changed for production.
+JWT tokens are returned by email verification and login. Registration first sends an OTP and does not issue a token. The signing key is in `auth-service/src/main/resources/application.properties` and should be moved to a secret environment variable for production.
+
+### Email verification (registration)
+
+New job-seeker registrations must verify their email before receiving a JWT. `POST /api/auth/register` creates an unverified account and sends a six-digit OTP. Submit `POST /api/auth/verify-email` with `{"email":"candidate@example.com","otp":"123456"}` to verify the account and receive the JWT. `POST /api/auth/resend-otp` with `{"email":"candidate@example.com"}` requests another code. Codes expire after five minutes, allow five failed attempts, and have a 60-second resend cooldown. Existing database users are treated as verified so this addition does not lock out existing accounts; recruiter approval remains a separate role workflow.
+
+For local development, OTP delivery defaults to `OTP_DELIVERY_MODE=console`; read the code in the Auth Service terminal. For real email delivery set `OTP_DELIVERY_MODE=smtp` and configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_AUTH`, `SMTP_STARTTLS`, and `OTP_FROM_ADDRESS` in the environment. Do not use console delivery in a deployed environment because it logs the code.
 
 ## Role-based access
 
