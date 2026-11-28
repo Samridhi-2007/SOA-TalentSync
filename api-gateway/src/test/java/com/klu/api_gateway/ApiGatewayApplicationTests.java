@@ -39,6 +39,8 @@ class ApiGatewayApplicationTests {
     void permitsConfiguredPublicRoutes() {
         webClient.post().uri("/api/auth/register").exchange().expectStatus().isNoContent();
         webClient.post().uri("/api/auth/login").exchange().expectStatus().isNoContent();
+        webClient.post().uri("/api/auth/verify-email").exchange().expectStatus().isNoContent();
+        webClient.post().uri("/api/auth/resend-otp").exchange().expectStatus().isNoContent();
         webClient.get().uri("/api/auth/health").exchange().expectStatus().isNoContent();
         webClient.get().uri("/api/jobs").exchange().expectStatus().isNoContent();
         webClient.get().uri("/api/jobs/42").exchange().expectStatus().isNoContent();
@@ -119,6 +121,8 @@ class ApiGatewayApplicationTests {
                 .expectStatus().isNoContent();
         request(HttpMethod.GET, "/api/admin/users", "RECRUITER")
                 .expectStatus().isForbidden();
+        request(HttpMethod.GET, "/api/admin/users", "JOB_SEEKER")
+                .expectStatus().isForbidden();
         request(HttpMethod.PUT, "/api/applications/42/status?value=HIRED", "ADMIN")
                 .expectStatus().isNoContent();
     }
@@ -128,6 +132,8 @@ class ApiGatewayApplicationTests {
         request(HttpMethod.GET, "/api/auth/unknown", "ADMIN")
                 .expectStatus().isForbidden();
         request(HttpMethod.GET, "/api/auth/login", "ADMIN")
+                .expectStatus().isForbidden();
+        request(HttpMethod.GET, "/api/auth/verify-email", "ADMIN")
                 .expectStatus().isForbidden();
         request(HttpMethod.GET, "/api/applications/42/unrecognized", "RECRUITER")
                 .expectStatus().isForbidden();
@@ -162,5 +168,4 @@ class ApiGatewayApplicationTests {
                 .signWith(Keys.hmacShaKeyFor(SECRET.getBytes(StandardCharsets.UTF_8)))
                 .compact();
     }
-
 }

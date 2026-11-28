@@ -48,7 +48,10 @@ public class JwtGatewayFilter implements GlobalFilter, Ordered {
 
     private boolean isPublic(String path, HttpMethod method) {
         if (method == HttpMethod.POST
-                && (path.equals("/api/auth/register") || path.equals("/api/auth/login"))) {
+                && (path.equals("/api/auth/register")
+                || path.equals("/api/auth/login")
+                || path.equals("/api/auth/verify-email")
+                || path.equals("/api/auth/resend-otp"))) {
             return true;
         }
         if (method != HttpMethod.GET) return false;

@@ -18,13 +18,15 @@ public class AuthService {
 
     private final UserRepository users;
     private final JwtService jwt;
+    private final EmailOtpService emailOtps;
 
     private final BCryptPasswordEncoder encoder =
             new BCryptPasswordEncoder();
 
-    public AuthService(UserRepository users, JwtService jwt) {
+    public AuthService(UserRepository users, JwtService jwt, EmailOtpService emailOtps) {
         this.users = users;
         this.jwt = jwt;
+        this.emailOtps = emailOtps;
     }
 
     @PostConstruct
@@ -40,34 +42,69 @@ public class AuthService {
                             true
                     )
             );
+            User admin = users.findByEmailIgnoreCase("admin@talentsync.com");
+            admin.setEmailVerified(true);
+            users.save(admin);
         }
     }
 
-    public AuthResponse register(RegisterRequest r) {
-
-        if (users.findByEmailIgnoreCase(r.email()) != null) {
-            throw new IllegalArgumentException(
-                    "Email already registered"
-            );
+    public RegistrationResponse register(RegisterRequest r) {
+        if (r == null || r.name() == null || r.name().isBlank()
+                || r.email() == null || r.email().isBlank()
+                || r.password() == null || r.password().isBlank()) {
+            throw new IllegalArgumentException("Name, email, and password are required");
         }
 
-        User u = users.save(
-                new User(
-                        r.name(),
-                        r.email(),
-                        encoder.encode(r.password()),
-                        "JOB_SEEKER",
-                        true
-                )
-        );
+        User existing = users.findByEmailIgnoreCase(r.email().trim());
+        if (existing != null && existing.isEmailVerified()) {
+            throw new IllegalArgumentException("Email already registered");
+        }
+        if (existing == null) {
+            User user = new User(r.name().trim(), r.email().trim(),
+                    encoder.encode(r.password()), "JOB_SEEKER", true);
+            user.setEmailVerified(false);
+            users.save(user);
+        }
 
-        return new AuthResponse(
-                jwt.createToken(u.getEmail(), u.getRole()),
-                u.getName(),
-                u.getEmail(),
-                u.getRole(),
-                true
-        );
+        String email = existing == null ? r.email().trim() : existing.getEmail();
+        try {
+            boolean sent = emailOtps.issue(email);
+            return new RegistrationResponse(sent
+                    ? "Verification code sent. Check your email to finish registration."
+                    : "Account created, but email delivery failed. Use resend after checking mail configuration.", email);
+        } catch (IllegalArgumentException cooldown) {
+            if (cooldown.getMessage().startsWith("Please wait")) {
+                return new RegistrationResponse("An account is awaiting email verification. Enter the code already sent.", email);
+            }
+            throw cooldown;
+        }
+    }
+
+    public AuthResponse verifyEmail(String email, String code) {
+        User user = users.findByEmailIgnoreCase(email == null ? "" : email.trim());
+        if (user == null) {
+            throw new IllegalArgumentException("No account is awaiting verification for this email");
+        }
+        if (user.isEmailVerified()) {
+            throw new IllegalArgumentException("Email is already verified. Please sign in.");
+        }
+        emailOtps.verify(user.getEmail(), code);
+        user.setEmailVerified(true);
+        users.save(user);
+        return new AuthResponse(jwt.createToken(user.getEmail(), user.getRole()),
+                user.getName(), user.getEmail(), user.getRole(), user.isApproved());
+    }
+
+    public String resendEmailOtp(String email) {
+        if (email == null || email.isBlank()) {
+            throw new IllegalArgumentException("Email is required");
+        }
+        User user = users.findByEmailIgnoreCase(email.trim());
+        if (user == null || user.isEmailVerified()) {
+            return "If the account is awaiting verification, a new code will be sent when allowed.";
+        }
+        boolean sent = emailOtps.issue(user.getEmail());
+        return sent ? "A new verification code was sent." : "Email delivery failed. Check the Auth Service mail configuration.";
     }
 
     public AuthResponse login(LoginRequest r) {
@@ -88,6 +125,10 @@ public class AuthService {
             );
         }
 
+        if (!u.isEmailVerified()) {
+            throw new IllegalArgumentException("Verify your email before signing in");
+        }
+
         return new AuthResponse(
                 jwt.createToken(u.getEmail(), u.getRole()),
                 u.getName(),
@@ -106,6 +147,7 @@ public class AuthService {
                         "email", u.getEmail(),
                         "role", u.getRole(),
                         "approved", u.isApproved(),
+                        "emailVerified", u.isEmailVerified(),
                         "recruiterRequested",
                         u.isRecruiterRequested()
                 ))
