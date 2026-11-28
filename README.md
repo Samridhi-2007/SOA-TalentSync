@@ -40,6 +40,30 @@ Each backend module has its own Maven test suite. From a service folder, run:
 
 Run this command from `auth-service`, `job-service`, `application-service`, `recruitement-service`, `api-gateway`, and `eureka-server`. The basic tests cover auth registration/login rules, job endpoint behavior, application lifecycle rules, recruitment aggregation, gateway JWT/role filtering, and Eureka context startup. The unit tests mock external service/database dependencies; the Eureka context test starts its Spring context. Maven writes detailed test reports under each module's `target/surefire-reports` directory.
 
+## Demonstrate Gateway load balancing locally
+
+The API Gateway routes job requests to `lb://job-service`; Eureka supplies registered instances and Spring Cloud LoadBalancer distributes requests among the available instances. To see which instance handled a request, start Eureka, PostgreSQL, and the API Gateway, then run Job Service twice from two separate PowerShell terminals:
+
+```powershell
+# Terminal 1, from job-service
+$env:PORT = "8082"
+.\mvnw.cmd spring-boot:run
+```
+
+```powershell
+# Terminal 2, from job-service
+$env:PORT = "8086"
+.\mvnw.cmd spring-boot:run
+```
+
+Wait until both `job-service` instances appear in Eureka, then send several requests through the Gateway:
+
+```text
+GET http://localhost:8085/api/jobs/instance
+```
+
+The JSON response includes `instanceId`, which should alternate between `job-service:8082` and `job-service:8086` as Spring Cloud LoadBalancer distributes requests. Send each request separately; browser caching or a Postman collection runner setting could otherwise obscure the result. This endpoint is for demonstration and identifies the instance that answered the request.
+
 ## PostgreSQL setup
 
 Install PostgreSQL, then create the database once:

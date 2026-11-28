@@ -3,11 +3,15 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.beans.factory.annotation.Value;
 import java.util.List;
+import java.util.Map;
 @RestController @RequestMapping("/api/jobs")
 public class JobController {
  private final JobRepository jobs;
- public JobController(JobRepository jobs){this.jobs=jobs;}
+ private final String instanceId;
+ public JobController(JobRepository jobs, @Value("${eureka.instance.instance-id:${spring.application.name}:${server.port}}") String instanceId){this.jobs=jobs;this.instanceId=instanceId;}
+ @GetMapping("/instance") public Map<String,String> instance(){return Map.of("service","job-service","instanceId",instanceId);}
  @GetMapping public List<Job> all(){return jobs.findAll();}
  @PostMapping public ResponseEntity<?> create(@RequestBody Job job){try{validate(job);job.setStatus(normalizeStatus(job.getStatus()));return ResponseEntity.status(HttpStatus.CREATED).body(jobs.save(job));}catch(IllegalArgumentException exception){return ResponseEntity.badRequest().body(exception.getMessage());}}
  @GetMapping("/{id}") public Job one(@PathVariable Long id){return find(id);}
