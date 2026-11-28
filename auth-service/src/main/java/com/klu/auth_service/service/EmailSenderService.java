@@ -6,7 +6,12 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 import org.springframework.stereotype.Service;
+
+import java.util.List;
+import java.util.Map;
 
 @Service
 public class EmailSenderService {
@@ -20,11 +25,18 @@ public class EmailSenderService {
     @Value("${otp.from-address:no-reply@talentsync.local}")
     private String fromAddress;
 
+    @Value("${otp.resend.api-key:}")
+    private String resendApiKey;
+
     public EmailSenderService(ObjectProvider<JavaMailSender> mailSender) {
         this.mailSender = mailSender;
     }
 
     public boolean sendVerificationCode(String email, String code, long expiryMinutes) {
+        if ("resend".equalsIgnoreCase(deliveryMode)) {
+            return sendWithResend(email, code, expiryMinutes);
+        }
+
         if ("smtp".equalsIgnoreCase(deliveryMode)) {
             JavaMailSender sender = mailSender.getIfAvailable();
             if (sender == null) {
@@ -49,5 +61,37 @@ public class EmailSenderService {
         // Console delivery is for local development only. Use SMTP for deployed environments.
         log.info("Development email OTP for {}: {} (expires in {} minutes)", email, code, expiryMinutes);
         return true;
+    }
+
+    private boolean sendWithResend(String email, String code, long expiryMinutes) {
+        if (resendApiKey == null || resendApiKey.isBlank()) {
+            log.error("Resend delivery selected but RESEND_API_KEY is not configured");
+            return false;
+        }
+        if (fromAddress == null || fromAddress.isBlank()) {
+            log.error("Resend delivery selected but OTP_FROM_ADDRESS is not configured");
+            return false;
+        }
+
+        try {
+            RestClient.create("https://api.resend.com")
+                    .post()
+                    .uri("/emails")
+                    .header("Authorization", "Bearer " + resendApiKey)
+                    .body(Map.of(
+                            "from", fromAddress,
+                            "to", List.of(email),
+                            "subject", "Verify your TalentSync email",
+                            "text", "Your TalentSync verification code is " + code
+                                    + ". It expires in " + expiryMinutes + " minutes."
+                    ))
+                    .retrieve()
+                    .toBodilessEntity();
+            return true;
+        } catch (RestClientException exception) {
+            log.error("Resend API could not send verification email to {}: {}",
+                    email, exception.getMessage());
+            return false;
+        }
     }
 }
