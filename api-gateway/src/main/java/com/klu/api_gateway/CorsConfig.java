@@ -15,6 +15,17 @@ public class CorsConfig {
         config.setAllowedOrigins(List.of("http://localhost:5173"));
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));
         config.setAllowedHeaders(List.of("*"));
+        config.setExposedHeaders(List.of(
+                "Content-Disposition",
+                "X-RateLimit-Remaining",
+                "X-RateLimit-Replenish-Rate",
+                "X-RateLimit-Burst-Capacity",
+                "X-RateLimit-Requested-Tokens",
+                "X-Quota-Limit",
+                "X-Quota-Remaining",
+                "X-Quota-Reset",
+                "X-Service-Instance"
+        ));
         config.setAllowCredentials(true);
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", config);

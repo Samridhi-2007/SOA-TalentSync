@@ -14,6 +14,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.Date;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -21,13 +22,16 @@ class ApiGatewayApplicationTests {
     private static final String SECRET = "talentsync-simple-secret-key-change-this-in-production";
 
     private WebTestClient webClient;
+    private AtomicReference<String> forwardedUserId;
 
     @BeforeEach
     void setUp() {
+        forwardedUserId = new AtomicReference<>();
         JwtGatewayFilter gatewayFilter = new JwtGatewayFilter(SECRET);
         CorsWebFilter corsFilter = new CorsConfig().corsWebFilter();
         WebHandler handler = exchange -> corsFilter.filter(exchange, corsExchange ->
                 gatewayFilter.filter(corsExchange, gatewayExchange -> {
+                    forwardedUserId.set(gatewayExchange.getAttribute(JwtGatewayFilter.USER_ID_ATTRIBUTE));
                     gatewayExchange.getResponse().setStatusCode(HttpStatus.NO_CONTENT);
                     return gatewayExchange.getResponse().setComplete();
                 })
@@ -48,6 +52,16 @@ class ApiGatewayApplicationTests {
     }
 
     @Test
+    void usesAVerifiedOptionalJwtIdentityOnPublicRoutes() {
+        webClient.get().uri("/api/jobs")
+                .header("Authorization", "Bearer " + token("CANDIDATE"))
+                .exchange()
+                .expectStatus().isNoContent();
+
+        assertThat(forwardedUserId.get()).isEqualTo("member@example.com");
+    }
+
+    @Test
     void protectedRouteRequiresBearerToken() {
         webClient.get().uri("/api/applications").exchange()
                 .expectStatus().isUnauthorized();
@@ -57,6 +71,21 @@ class ApiGatewayApplicationTests {
     void protectedRouteRejectsInvalidJwt() {
         webClient.get().uri("/api/applications")
                 .header("Authorization", "Bearer invalid-token")
+                .exchange()
+                .expectStatus().isUnauthorized();
+    }
+
+    @Test
+    void protectedRouteRejectsJwtWithoutAnIdentitySubject() {
+        String token = Jwts.builder()
+                .claim("role", "RECRUITER")
+                .issuedAt(new Date())
+                .expiration(new Date(System.currentTimeMillis() + 60_000))
+                .signWith(Keys.hmacShaKeyFor(SECRET.getBytes(StandardCharsets.UTF_8)))
+                .compact();
+
+        webClient.get().uri("/api/applications")
+                .header("Authorization", "Bearer " + token)
                 .exchange()
                 .expectStatus().isUnauthorized();
     }
