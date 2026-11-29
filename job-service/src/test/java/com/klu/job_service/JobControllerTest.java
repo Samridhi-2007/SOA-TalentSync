@@ -19,7 +19,7 @@ class JobControllerTest {
     @BeforeEach
     void setUp() {
         jobs = mock(JobRepository.class);
-        controller = new JobController(jobs);
+        controller = new JobController(jobs, "job-service:8082");
     }
 
     @Test
