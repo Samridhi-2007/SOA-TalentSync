@@ -11,5 +11,15 @@ services:
     volumes:
       - talentsync-data:/var/lib/postgresql/data
 
+  redis:
+    image: redis:7-alpine
+    container_name: talentsync-redis
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - talentsync-redis-data:/data
+
 volumes:
   talentsync-data:
+  talentsync-redis-data:

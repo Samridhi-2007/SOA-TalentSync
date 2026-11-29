@@ -17,6 +17,9 @@ import java.nio.charset.StandardCharsets;
 
 @Component
 public class JwtGatewayFilter implements GlobalFilter, Ordered {
+    static final String USER_ID_ATTRIBUTE = JwtGatewayFilter.class.getName() + ".userId";
+    static final String USER_ROLE_ATTRIBUTE = JwtGatewayFilter.class.getName() + ".userRole";
+
     private final SecretKey key;
     public JwtGatewayFilter(@Value("${jwt.secret}") String secret) { key = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8)); }
 
@@ -25,25 +28,34 @@ public class JwtGatewayFilter implements GlobalFilter, Ordered {
     @Override public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
         String path = exchange.getRequest().getPath().value();
         HttpMethod method = exchange.getRequest().getMethod();
-        if (isPublic(path, method)) return chain.filter(exchange);
-
+        if (method == HttpMethod.OPTIONS) return chain.filter(exchange);
         String header = exchange.getRequest().getHeaders().getFirst("Authorization");
-        if (header == null || !header.startsWith("Bearer ")) return unauthorized(exchange);
-
-        String role;
-        try {
-            String token = header.substring(7);
-            role = Jwts.parser().verifyWith(key).build().parseSignedClaims(token).getPayload().get("role", String.class);
-        } catch (JwtException | IllegalArgumentException exception) {
-            return unauthorized(exchange);
+        if (isPublic(path, method)) {
+            authenticateIdentity(exchange, header);
+            return chain.filter(exchange);
         }
-        if (role == null || role.isBlank()) return unauthorized(exchange);
+
+        if (!authenticateIdentity(exchange, header)) return unauthorized(exchange);
+        String role = exchange.getAttribute(USER_ROLE_ATTRIBUTE);
         if (!allowed(path, method, role)) return forbidden(exchange);
 
-        ServerWebExchange updated = exchange.mutate()
-                .request(exchange.getRequest().mutate().header("X-User-Role", role).build())
-                .build();
-        return chain.filter(updated);
+        return chain.filter(exchange);
+    }
+
+    private boolean authenticateIdentity(ServerWebExchange exchange, String header) {
+        if (header == null || !header.startsWith("Bearer ")) return false;
+        try {
+            String token = header.substring(7);
+            var claims = Jwts.parser().verifyWith(key).build().parseSignedClaims(token).getPayload();
+            String subject = claims.getSubject();
+            String role = claims.get("role", String.class);
+            if (subject == null || subject.isBlank() || role == null || role.isBlank()) return false;
+            exchange.getAttributes().put(USER_ID_ATTRIBUTE, subject);
+            exchange.getAttributes().put(USER_ROLE_ATTRIBUTE, role);
+            return true;
+        } catch (JwtException | IllegalArgumentException exception) {
+            return false;
+        }
     }
 
     private boolean isPublic(String path, HttpMethod method) {

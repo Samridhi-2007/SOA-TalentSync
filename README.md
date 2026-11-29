@@ -40,6 +40,87 @@ Each backend module has its own Maven test suite. From a service folder, run:
 
 Run this command from `auth-service`, `job-service`, `application-service`, `recruitement-service`, `api-gateway`, and `eureka-server`. The basic tests cover auth registration/login rules, job endpoint behavior, application lifecycle rules, recruitment aggregation, gateway JWT/role filtering, and Eureka context startup. The unit tests mock external service/database dependencies; the Eureka context test starts its Spring context. Maven writes detailed test reports under each module's `target/surefire-reports` directory.
 
+## Gateway load balancing, rate limits, and daily quotas
+
+The Gateway keeps its Eureka `lb://` routes. Spring Cloud LoadBalancer uses round-robin selection from the healthy instances in Eureka; Application Service registers a port-specific instance ID, and its responses include `X-Service-Instance` so distribution can be observed. Once Eureka removes an unavailable instance, the remaining instance continues receiving requests; an empty registry produces the Gateway's normal service-unavailable response.
+
+The Gateway enforces two independent Redis-backed controls before forwarding a routed request:
+
+- A token-bucket rate limit: 10 requests/second with a burst of 20, keyed by the SHA-256 digest of the verified JWT subject. Requests without a valid JWT subject (including anonymous/public calls) use the caller's connection IP.
+- A daily quota, counted atomically in Redis and expiring at the next UTC midnight: 200 requests for `JOB_SEEKER`/`CANDIDATE`, 1,000 for `RECRUITER`, 5,000 for `ADMIN`, and 100 for public/other identities.
+
+Both controls are shared across Gateway instances. A public request with a valid optional JWT is keyed by that JWT identity; requests without a valid JWT subject (including anonymous/public calls) use the default quota/IP policy. CORS preflight `OPTIONS` requests are exempt. Rate and quota exhaustion return HTTP 429 with `Retry-After`, a JSON error code, and `X-RateLimit-*` / `X-Quota-*` headers. Redis is required: the Gateway fails closed with HTTP 503 if Redis is unavailable; there is no in-memory fallback.
+
+### Redis and Gateway configuration
+
+Start local Redis from the project root (Docker Desktop/Engine must be running):
+
+```powershell
+docker compose up -d redis
+docker compose ps redis
+```
+
+Redis persistence is enabled by the Compose service. The Gateway defaults to `localhost:6379`; set `REDIS_HOST`, `REDIS_PORT`, and (when Redis requires authentication) `REDIS_PASSWORD` in its environment to override the connection. Do not expose an unauthenticated Redis port outside local development.
+
+Limits can be changed through Gateway environment variables:
+
+| Environment variable | Default | Meaning |
+|---|---:|---|
+| `GATEWAY_RATE_REPLENISH_RATE` | `10` | Tokens replenished per second per identity |
+| `GATEWAY_RATE_BURST_CAPACITY` | `20` | Maximum token bucket size |
+| `GATEWAY_QUOTA_DAILY_DEFAULT` | `100` | Public/other identity requests per UTC day |
+| `GATEWAY_QUOTA_DAILY_CANDIDATE` | `200` | Candidate requests per UTC day |
+| `GATEWAY_QUOTA_DAILY_RECRUITER` | `1000` | Recruiter requests per UTC day |
+| `GATEWAY_QUOTA_DAILY_ADMIN` | `5000` | Admin requests per UTC day |
+
+### Run two Application Service instances
+
+Run each command in its own PowerShell terminal from the project root. Both instances use the existing environment configuration and register independently with Eureka:
+
+```powershell
+Set-Location .\application-service
+.\mvnw.cmd spring-boot:run "-Dspring-boot.run.arguments=--server.port=8083"
+```
+
+```powershell
+Set-Location .\application-service
+.\mvnw.cmd spring-boot:run "-Dspring-boot.run.arguments=--server.port=8086"
+```
+
+Wait for both instances to appear as `UP` in Eureka at `http://localhost:8761`, then send several read-only requests through the Gateway. Use a recruiter/admin token for the pipeline endpoint:
+
+```powershell
+$token = "<JWT_FROM_LOGIN>"
+1..8 | ForEach-Object {
+  curl.exe -sS -D - -o NUL -H "Authorization: Bearer $token" `
+    http://localhost:8085/api/applications/pipeline |
+    Select-String "HTTP/|X-Service-Instance"
+}
+```
+
+The `X-Service-Instance` values should alternate between the two Application Service ports. If an instance is stopped, allow Eureka to remove it and repeat; the remaining registered instance should serve the read-only request.
+
+### Demonstrate HTTP 429
+
+To make the limits easy to demonstrate, set low values in the PowerShell terminal where the Gateway will run, then start the Gateway from `api-gateway`:
+
+```powershell
+$env:GATEWAY_RATE_REPLENISH_RATE = "1"
+$env:GATEWAY_RATE_BURST_CAPACITY = "2"
+$env:GATEWAY_QUOTA_DAILY_CANDIDATE = "3"
+Set-Location .\api-gateway
+.\mvnw.cmd spring-boot:run
+```
+
+Use an existing candidate JWT (no user or application records are created):
+
+```powershell
+$token = "<CANDIDATE_JWT>"
+curl.exe -i -H "Authorization: Bearer $token" http://localhost:8085/api/recruitment/health
+```
+
+For rate limiting, run that request several times concurrently in Postman (Collection Runner, 10 iterations, zero delay) and inspect the HTTP 429 response, `Retry-After`, and `X-RateLimit-Remaining`. For the daily quota, issue the same request four times, waiting at least two seconds between requests so the rate limiter does not trigger first; the fourth request should return 429 with `daily_quota_exceeded` and `X-Quota-Remaining: 0`. The quota resets at the next UTC midnight.
+
 ## PostgreSQL setup
 
 Install PostgreSQL, then create the database once:
